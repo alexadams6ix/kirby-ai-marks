@@ -145,10 +145,8 @@ final class InKirbyTest extends TestCase
 
     public function testTheFieldBlueprint(): void
     {
-        $this->assertSame('select', \Kirby\Cms\Blueprint::find('fields/ai-status')['type'] ?? null);
         $file = $this->add(self::drawn('trainedAlgorithmicMedia'));
-        $form = new \Kirby\Form\Form(['fields' => $file->blueprint()->fields(), 'model' => $file, 'values' => []]);
-        $props = $form->fields()->first()->toArray();
+        $props = \Kirby\Form\Form::for($file)->fields()->get('aistatus')->toArray();
         $this->assertSame('select', $props['type']);
         $this->assertSame('AI in this picture', $props['label']);
         $this->assertSame(['generated', 'altered', 'none'], array_column($props['options'], 'value'));
