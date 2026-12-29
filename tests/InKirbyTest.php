@@ -122,8 +122,8 @@ final class InKirbyTest extends TestCase
 
     public function testOtherFilesAreLeftAlone(): void
     {
-        $this->add('a text about trainedAlgorithmicMedia', 'words.txt');
-        $this->assertNull($this->again('words.txt')->aiMark());
+        $this->add('a,table,about,trainedAlgorithmicMedia', 'words.csv');
+        $this->assertNull($this->again('words.csv')->aiMark());
     }
 
     public function testTheLabel(): void
@@ -145,6 +145,7 @@ final class InKirbyTest extends TestCase
 
     public function testTheFieldBlueprint(): void
     {
+        $this->assertSame('select', \Kirby\Cms\Blueprint::find('fields/ai-status')['type'] ?? null);
         $file = $this->add(self::drawn('trainedAlgorithmicMedia'));
         $form = new \Kirby\Form\Form(['fields' => $file->blueprint()->fields(), 'model' => $file, 'values' => []]);
         $props = $form->fields()->first()->toArray();
