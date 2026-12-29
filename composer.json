@@ -2,7 +2,7 @@
     "name": "imagera/kirby-ai-marks",
     "description": "Reads the note that says a picture was made with AI, keeps it as a field and labels the picture",
     "type": "kirby-plugin",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "license": "MIT",
     "homepage": "https://github.com/alexadams6ix/kirby-ai-marks",
     "authors": [
