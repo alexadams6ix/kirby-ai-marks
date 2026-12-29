@@ -36,11 +36,11 @@ final class InKirbyTest extends TestCase
             'files/small' => ['create' => ['width' => 20, 'format' => 'webp']],
         ];
         self::$kirby = new App(['roots' => ['index' => self::$site], 'blueprints' => $blueprints]);
-        self::$kirby->impersonate('kirby');
     }
 
     protected function setUp(): void
     {
+        self::fresh();
         $this->page = Page::create(['slug' => uniqid('p'), 'template' => 'note', 'draft' => false]);
     }
 
@@ -69,11 +69,17 @@ final class InKirbyTest extends TestCase
         return $this->page->createFile($file);
     }
 
-    /** The file as the next request sees it. */
-    private function again(string $name = 'fox.png'): File
+    /** A Kirby that remembers nothing, as in the next request. */
+    private static function fresh(): void
     {
         self::$kirby = self::$kirby->clone();
         self::$kirby->impersonate('kirby');
+    }
+
+    /** The file as the next request sees it. */
+    private function again(string $name = 'fox.png'): File
+    {
+        self::fresh();
 
         return self::$kirby->page($this->page->id())->file($name);
     }
@@ -148,19 +154,16 @@ final class InKirbyTest extends TestCase
 
             return $kirby->page($this->page->id())->file('fox.png')->aiLabel();
         };
-        $before = self::$kirby;
         $this->assertSame('Mit KI erstellt', $label('de'));
         $this->assertSame('Mit KI erstellt', $label('de-at'));
         $this->assertSame('Made with AI', $label('ja'));
-        App::instance($before);
     }
 
     public function testASiteWithSeveralLanguages(): void
     {
-        $before = self::$kirby;
         $content = self::$site . '/content-' . uniqid();
         Dir::make($content);
-        $kirby = $before->clone([
+        $kirby = self::$kirby->clone([
             'roots' => ['index' => self::$site, 'content' => $content],
             'languages' => [['code' => 'de', 'name' => 'Deutsch', 'default' => true], ['code' => 'fr', 'name' => 'Francais']],
         ]);
@@ -182,7 +185,6 @@ final class InKirbyTest extends TestCase
         $this->assertSame('Mit KI erstellt', $label('de'));
         $this->assertSame('Créé avec l’IA', $label('fr'));
         $this->assertSame('Un renard', $kirby->page('seite')->file('fox.png')->alt()->value());
-        App::instance($before);
     }
 
     public function testAPictureThatKirbyShrinksDuringTheUpload(): void
