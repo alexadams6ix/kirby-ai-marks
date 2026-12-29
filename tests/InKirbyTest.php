@@ -254,7 +254,9 @@ final class InKirbyTest extends TestCase
         self::$kirby->extend(['hooks' => ['file.update:before' => function () use (&$told): void {
             $told[] = 'update';
         }]]);
-        $this->add(self::drawn('trainedAlgorithmicMedia'), 'fox.png', ['mood' => 'an option that is gone']);
+        // Written past the form, which would empty it.
+        $this->add(self::drawn())->version('latest')->save(['mood' => 'an option that is gone']);
+        $this->again()->replace(self::upload(self::drawn('trainedAlgorithmicMedia'), 'fox2.png'));
         $this->assertSame([], $told);
         $this->assertSame('an option that is gone', $this->again()->mood()->value());
         $this->assertSame('generated', $this->again()->aiStatus()->value());
