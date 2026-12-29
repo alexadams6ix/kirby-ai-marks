@@ -32,7 +32,10 @@ final class InKirbyTest extends TestCase
         App::$enableWhoops = false;
         // The blueprint of the readme.
         $blueprints = [
-            'files/default' => ['fields' => ['aistatus' => 'fields/ai-status']],
+            'files/default' => ['fields' => [
+                'aistatus' => 'fields/ai-status',
+                'mood' => ['type' => 'select', 'options' => ['calm']],
+            ]],
             'files/small' => ['create' => ['width' => 20, 'format' => 'webp']],
         ];
         self::$kirby = new App(['roots' => ['index' => self::$site], 'blueprints' => $blueprints]);
@@ -185,6 +188,23 @@ final class InKirbyTest extends TestCase
         $this->assertSame('Mit KI erstellt', $label('de'));
         $this->assertSame('Créé avec l’IA', $label('fr'));
         $this->assertSame('Un renard', $kirby->page('seite')->file('fox.png')->alt()->value());
+
+        // Kirby copies fields without a blueprint into a translation when it is saved.
+        $next = function (string $language) use (&$kirby): File {
+            $kirby = $kirby->clone();
+            $kirby->impersonate('kirby');
+            $kirby->setCurrentLanguage($language);
+
+            return $kirby->page('seite')->file('fox.png');
+        };
+        $next('fr')->version('latest')->save(['alt' => 'Le renard', 'aistatus' => 'generated', 'aisource' => 'Content Credentials'], 'fr');
+        $next('fr')->replace(self::upload(self::drawn(), 'photo.png'));
+        foreach (['de', 'fr'] as $language) {
+            $this->assertTrue($next($language)->aiStatus()->isEmpty(), $language);
+            $this->assertTrue($next($language)->aiSource()->isEmpty(), $language);
+            $this->assertNull($next($language)->aiLabel(), $language);
+        }
+        $this->assertSame('Le renard', $next('fr')->alt()->value());
     }
 
     public function testAPictureThatKirbyShrinksDuringTheUpload(): void
@@ -218,6 +238,99 @@ final class InKirbyTest extends TestCase
         $this->assertSame(['Made with AI', 'Changed with AI', 'No AI'], array_column($props['options'], 'text'));
     }
 
+    public function testTheFieldInOtherLanguagesOfThePanel(): void
+    {
+        $file = $this->add(self::drawn());
+        foreach (['de' => 'KI in diesem Bild', 'es_ES' => 'IA en esta imagen', 'es_419' => 'IA en esta imagen', 'pl' => 'AI in this picture'] as $code => $label) {
+            self::$kirby->setCurrentTranslation($code);
+            $this->assertSame($label, \Kirby\Form\Form::for($file)->fields()->get('aistatus')->toArray()['label'], $code);
+        }
+        self::$kirby->setCurrentTranslation('en');
+    }
+
+    public function testNothingButTheStatusIsWritten(): void
+    {
+        $told = [];
+        self::$kirby->extend(['hooks' => ['file.update:before' => function () use (&$told): void {
+            $told[] = 'update';
+        }]]);
+        $this->add(self::drawn('trainedAlgorithmicMedia'), 'fox.png', ['mood' => 'an option that is gone']);
+        $this->assertSame([], $told);
+        $this->assertSame('an option that is gone', $this->again()->mood()->value());
+        $this->assertSame('generated', $this->again()->aiStatus()->value());
+    }
+
+    public function testTheSourceGoesWhenAnEditorDecides(): void
+    {
+        $file = $this->add(self::drawn('trainedAlgorithmicMedia'))->update(['alt' => 'A fox']);
+        $this->assertSame('Content Credentials', $this->again()->aiSource()->value());
+        $this->again()->update(['aistatus' => 'altered']);
+        $this->assertTrue($this->again()->aiSource()->isEmpty());
+        $this->again()->replace(self::upload(self::drawn(), 'photo.png'));
+        $this->assertSame('altered', $this->again()->aiStatus()->value());
+        $this->assertSame('A fox', $this->again()->alt()->value());
+    }
+
+    public function testUnsavedChangesDoNotBringTheOldStatusBack(): void
+    {
+        $this->add(self::drawn('trainedAlgorithmicMedia'));
+        $file = $this->again();
+        $file->version('changes')->save([...$file->content()->toArray(), 'alt' => 'Typed, not saved']);
+        $this->again()->replace(self::upload(self::drawn(), 'photo.png'));
+        $this->again()->version('changes')->publish();
+        $this->assertTrue($this->again()->aiStatus()->isEmpty());
+        $this->assertTrue($this->again()->aiSource()->isEmpty());
+        $this->assertSame('Typed, not saved', $this->again()->alt()->value());
+
+        $file = $this->again();
+        $file->version('changes')->save([...$file->content()->toArray(), 'alt' => 'Typed again']);
+        $this->again()->replace(self::upload(self::drawn('trainedAlgorithmicMedia'), 'fox2.png'));
+        $this->again()->version('changes')->publish();
+        $this->assertSame('generated', $this->again()->aiStatus()->value());
+        $this->assertSame('Typed again', $this->again()->alt()->value());
+    }
+
+    public function testTheChangesOfSomebodyElseStayTheirs(): void
+    {
+        $this->add(self::drawn());
+        $editor = self::$kirby->users()->create(['email' => uniqid() . '@example.com', 'role' => 'admin', 'password' => uniqid('test-')]);
+        $this->again();
+        self::$kirby->impersonate($editor->id());
+        $file = self::$kirby->page($this->page->id())->file('fox.png');
+        $file->version('changes')->save(['alt' => 'Typed by somebody else']);
+        $this->again()->replace(self::upload(self::drawn('trainedAlgorithmicMedia'), 'fox2.png'));
+        $file = $this->again();
+        $this->assertSame('generated', $file->aiStatus()->value());
+        $this->assertTrue($file->version('changes')->isLocked());
+        $this->assertSame($editor->id(), $file->version('changes')->read()['lock']);
+        $this->assertSame('Typed by somebody else', $file->version('changes')->read()['alt']);
+    }
+
+    public function testAFaultOfThePluginDoesNotStopAnUpload(): void
+    {
+        $log = ini_set('error_log', '/dev/null');
+        $file = $this->add(self::drawn());
+        $this->assertSame($file, \Imagera\AiMarks\Status::calmly(fn () => throw new \LogicException('a fault'), $file));
+        ini_set('error_log', (string) $log);
+    }
+
+    public function testAPageWithoutAPicture(): void
+    {
+        $this->assertSame('', trim((string) snippet('ai-label', ['file' => null], true)));
+        $this->assertSame('', trim((string) snippet('ai-label', [], true)));
+    }
+
+    public function testPagesKeptAsHtmlAreMadeAgain(): void
+    {
+        file_put_contents($this->page->root() . '/old.png', self::drawn('trainedAlgorithmicMedia'));
+        $kirby = self::$kirby->clone(['options' => ['cache.pages' => ['active' => true, 'type' => 'memory']]]);
+        $kirby->cache('pages')->set('home', 'kept');
+        iterator_to_array(\Imagera\AiMarks\Status::scan($kirby));
+        $this->assertSame('kept', $kirby->cache('pages')->get('home'));
+        iterator_to_array(\Imagera\AiMarks\Status::scan($kirby, true));
+        $this->assertNull($kirby->cache('pages')->get('home'));
+    }
+
     public function testTheCommandReadsWhatIsThereAlready(): void
     {
         // Copied by hand, so no hook has seen them.
@@ -229,22 +342,31 @@ final class InKirbyTest extends TestCase
         file_put_contents($user->root() . '/portrait.png', self::drawn('compositeWithTrainedAlgorithmicMedia'));
         $draft = Page::create(['slug' => uniqid('d'), 'template' => 'note']);
         file_put_contents($draft->root() . '/draft.png', self::drawn('trainedAlgorithmicMedia'));
-        $run = function (string $options): string {
+        file_put_contents($this->page->root() . '/shut.png', self::drawn('trainedAlgorithmicMedia'));
+        file_put_contents($this->page->root() . '/shut.png.txt', 'Alt: Nobody may write here');
+        chmod($this->page->root() . '/shut.png.txt', 0444);
+        $run = function (string $options, int $expected = 0): string {
             exec('cd ' . escapeshellarg(self::$site) . " && vendor/bin/kirby ai-marks:scan $options 2>&1", $lines, $code);
-            $this->assertSame(0, $code, implode("\n", $lines));
+            $this->assertSame($expected, $code, implode("\n", $lines));
 
             return implode("\n", $lines);
         };
         $id = $this->page->id();
-        $said = $run('--dry-run');
+        $run('--sav');
+        $said = $run('');
         $this->assertStringContainsString("$id/old.png: generated (Content Credentials)", $said);
         $this->assertStringContainsString("$id/mine.png: generated (Content Credentials), stays \"none\"", $said);
-        $this->assertStringContainsString('nothing was changed', $said);
+        $this->assertStringContainsString('Nothing was changed', $said);
         $this->assertStringContainsString('site.png: generated', $said);
         $this->assertStringContainsString('/portrait.png: altered', $said);
         $this->assertStringContainsString('/draft.png: generated', $said);
         $this->assertTrue($this->again('old.png')->aiStatus()->isEmpty());
-        $run('');
+        $said = $run('--save', 1);
+        $this->assertStringContainsString("$id/shut.png: left out.", $said);
+        $this->assertStringContainsString('1 pictures were left out', $said);
+        chmod($this->page->root() . '/shut.png.txt', 0644);
+        $this->assertStringContainsString("$id/shut.png: generated", $run('--save'));
+        $this->assertSame('Nobody may write here', $this->again('shut.png')->alt()->value());
         $this->assertSame('generated', $this->again('old.png')->aiStatus()->value());
         $this->assertSame('none', $this->again('mine.png')->aiStatus()->value());
     }

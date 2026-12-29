@@ -12,6 +12,10 @@ load([
     'Imagera\AiMarks\Status' => 'classes/Status.php',
 ], __DIR__);
 
+$translations = require __DIR__ . '/translations.php';
+// The Panel looks up words of its own only in its exact language. A list by language also serves "es_ES" and all others.
+$words = fn (string $name): array => array_map(fn (array $language) => $language["imagera.ai-marks.$name"], $translations);
+
 App::plugin('imagera/ai-marks', [
     'options' => [
         // Read the note when a picture is uploaded or replaced.
@@ -26,35 +30,61 @@ App::plugin('imagera/ai-marks', [
         'aiLabel' => fn (): ?string => Status::label($this),
     ],
     'hooks' => [
-        'file.create:before' => fn (File $file, Asset $upload) => Status::look($file, $upload),
-        'file.replace:before' => fn (File $file, Asset $upload) => Status::look($file, $upload),
-        'file.create:after' => fn (File $file) => option('imagera.ai-marks.onUpload') ? Status::keep($file) : $file,
-        'file.replace:after' => fn (File $newFile) => option('imagera.ai-marks.onUpload') ? Status::renew($newFile) : $newFile,
+        'file.create:before' => function (File $file, Asset $upload): void {
+            option('imagera.ai-marks.onUpload') && Status::calmly(fn () => Status::look($file, $upload));
+        },
+        'file.replace:before' => function (File $file, Asset $upload): void {
+            option('imagera.ai-marks.onUpload') && Status::calmly(fn () => Status::look($file, $upload));
+        },
+        'file.create:after' => fn (File $file) => option('imagera.ai-marks.onUpload')
+            ? Status::calmly(fn () => Status::keep($file), $file)
+            : $file,
+        'file.replace:after' => fn (File $newFile) => option('imagera.ai-marks.onUpload')
+            ? Status::calmly(fn () => Status::renew($newFile), $newFile)
+            : $newFile,
+        'file.update:after' => fn (File $newFile, File $oldFile) => Status::calmly(
+            fn () => Status::decided($newFile, $oldFile),
+            $newFile
+        ),
     ],
     'blueprints' => [
-        'fields/ai-status' => __DIR__ . '/blueprints/fields/ai-status.yml',
+        'fields/ai-status' => [
+            'type' => 'select',
+            'translate' => false,
+            'label' => $words('label'),
+            'options' => array_map(
+                fn (string $status) => ['value' => $status, 'text' => $words($status)],
+                ['generated', 'altered', 'none']
+            ),
+        ],
     ],
     'snippets' => [
         'ai-label' => __DIR__ . '/snippets/ai-label.php',
     ],
-    'translations' => require __DIR__ . '/translations.php',
+    'translations' => $translations,
     'commands' => [
         'ai-marks:scan' => [
             'description' => 'Reads the AI marks of all pictures that are on the site already',
             'args' => [
-                'dry-run' => [
-                    'longPrefix' => 'dry-run',
-                    'description' => 'Only show what was found',
+                'save' => [
+                    'longPrefix' => 'save',
+                    'description' => 'Set the status. Without it, the command only shows what it finds',
                     'noValue' => true,
                 ],
             ],
             'command' => static function ($cli): void {
-                $dry = (bool) $cli->arg('dry-run');
-                $found = Status::scan($cli->kirby(), $dry);
-                foreach ($found as $id => $line) {
+                $save = (bool) $cli->arg('save');
+                $scan = Status::scan($cli->kirby(), $save);
+                $lines = 0;
+                foreach ($scan as $id => $line) {
                     $cli->out("$id: $line");
+                    $lines++;
                 }
-                $cli->success(count($found) . ' pictures with a mark' . ($dry ? ', nothing was changed' : ''));
+                $failed = $scan->getReturn();
+                $cli->success($lines - $failed . ' pictures with a mark' . ($save ? '' : '. Nothing was changed, --save sets the status'));
+                if ($failed) {
+                    throw new RuntimeException("$failed pictures were left out, see above");
+                }
             },
         ],
     ],

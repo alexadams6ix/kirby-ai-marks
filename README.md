@@ -2,7 +2,7 @@
 
 Many programs that make pictures with AI write that into the file. This plugin reads the note when a picture is uploaded, keeps it as a field of the file, and gives you a label for your templates. Nobody has to remember which picture came from where.
 
-Kirby 5 and 6, PHP 8.2 or newer.
+For Kirby 5 (PHP 8.2 or newer) and Kirby 6 (PHP 8.3 or newer).
 
 ## What it reads
 
@@ -28,11 +28,11 @@ There is nothing to set up. From now on every uploaded or replaced picture is re
 For the pictures that are on your site already, with the [Kirby CLI](https://github.com/getkirby/cli):
 
 ```bash
-kirby ai-marks:scan --dry-run   # only shows what it found
-kirby ai-marks:scan             # sets the status
+kirby ai-marks:scan          # only shows what it finds
+kirby ai-marks:scan --save   # sets the status
 ```
 
-A status that is there already is never changed.
+The scan never changes a status that is there already.
 
 ## Show the label
 
@@ -66,14 +66,14 @@ fields:
   aistatus: fields/ai-status
 ```
 
-Editors can then choose "Made with AI", "Changed with AI" or "No AI". In a files section, `info: "{{ file.aiStatus }}"` shows the status in the list.
+Editors can then choose "Made with AI", "Changed with AI" or "No AI". On a site with several languages they do it in the default language, and it counts for all. In a files section, `info: "{{ file.aiStatus }}"` shows the status in the list.
 
 ## For your own code
 
 | What | Gives you |
 |---|---|
 | `$file->aiStatus()` | the field: `generated`, `altered`, `none`, or empty |
-| `$file->aiSource()` | the field that says where the plugin read it, for example `Content Credentials` |
+| `$file->aiSource()` | the field that says where the plugin read it, for example `Content Credentials`. Empty when an editor has set the status |
 | `$file->aiLabel()` | the words of the label, for example `Made with AI`, or `null` |
 | `$file->aiMark()` | what the file itself says right now: an object with `status` and `source`, or `null` |
 | `$page->images()->filterBy('aistatus', 'generated')` | all pictures made with AI |
@@ -84,6 +84,7 @@ To read nothing on upload, set `'imagera.ai-marks.onUpload' => false` in your `c
 
 - **A picture without a mark can still be made with AI.** Screenshots, messengers, social networks and many editors remove the notes from a file. This plugin does not guess from the pixels.
 - A mark is a statement of whoever wrote the file. The signature of Content Credentials is not checked.
+- While another editor has unsaved changes open for the same file, their version wins when they save it.
 - If the pictures are shrunk before they reach Kirby, the note is gone. When Kirby itself shrinks them on upload (`create` in the file blueprint), the plugin reads them before that.
 - It is an aid, not legal advice. What you have to label depends on where you publish and what the picture shows.
 

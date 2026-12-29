@@ -17,6 +17,9 @@
         "ext-dom": "*",
         "getkirby/composer-installer": "^1.2"
     },
+    "suggest": {
+        "ext-zlib": "Reads notes that are packed inside PNG files"
+    },
     "autoload": {
         "psr-4": {
             "Imagera\\AiMarks\\": "classes/"
@@ -29,6 +32,9 @@
     },
     "extra": {
         "installer-name": "ai-marks",
+        "kirby": {
+            "compatible": "^5.0 || ^6.0"
+        },
         "kirby-cms-path": false
     }
 }
