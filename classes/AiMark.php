@@ -24,6 +24,11 @@ final class AiMark
         'aigc' => 'http://www.tc260.org.cn/ns/AIGC/1.0/',
     ];
 
+    /** No picture needs more XMP packets, larger ones, or more texts than this. */
+    private const PACKETS = 100;
+    private const PACKET_SIZE = 4 * 1024 * 1024;
+    private const TEXTS = 10000;
+
     /**
      * @param string $status `generated` or `altered`
      * @param string $source Where the mark stands, for people to read
@@ -41,15 +46,16 @@ final class AiMark
         }
         $texts = $notes->texts;
         $comment = $texts['comment'] ?? '';
+        $xmp = self::documents($notes->xmp);
 
         return self::found('Content Credentials', self::fromSourceTypes(
             array_filter(self::textsAfter($notes->c2pa, 'digitalSourceType'), fn ($link) => str_contains($link, '/digitalsourcetype/'))
         ))
-            ?? self::found('IPTC photo metadata', self::fromSourceTypes(self::property($notes->xmp, 'iptc:DigitalSourceType')))
+            ?? self::found('IPTC photo metadata', self::fromSourceTypes(self::property($xmp, 'iptc:DigitalSourceType')))
             ?? self::found('Stable Diffusion settings', self::fromSettings($texts['parameters'] ?? '') ?? self::fromSettings($comment))
             ?? self::found('ComfyUI workflow', self::fromWorkflow($texts['prompt'] ?? ''))
             ?? self::found('AIGC label', self::fromAigcLabel(
-                [...self::property($notes->xmp, 'aigc:AIGC'), $texts['AIGC'] ?? '', str_contains($comment, 'AIGC') ? $comment : '']
+                [...self::property($xmp, 'aigc:AIGC'), $texts['AIGC'] ?? '', str_contains($comment, 'AIGC') ? $comment : '']
             ));
     }
 
@@ -121,7 +127,7 @@ final class AiMark
     private static function fromAigcLabel(array $labels): ?string
     {
         foreach ($labels as $label) {
-            if ((self::textsAfter($label, '"Label"')[0] ?? null) === '1') {
+            if ((self::textsAfter($label, '"Label"', 1)[0] ?? null) === '1') {
                 return self::GENERATED;
             }
         }
@@ -130,18 +136,18 @@ final class AiMark
     }
 
     /**
-     * The values of an XMP property of the picture itself, not of the pictures it was made from.
-     *
      * @param list<string> $packets
-     * @return list<string>
+     * @return list<DOMXPath>
      */
-    private static function property(array $packets, string $name): array
+    private static function documents(array $packets): array
     {
-        $values = [];
-        foreach ($packets as $packet) {
+        $documents = [];
+        foreach (array_slice($packets, 0, self::PACKETS) as $packet) {
             $packet = trim($packet, " \t\r\n\0\u{FEFF}");
             $document = new DOMDocument();
-            if (stripos($packet, '<!DOCTYPE') !== false || $packet === ''
+            // A packet that defines its own words could grow without end. In UTF-16 it could hide that, so only UTF-8 is read.
+            if ($packet === '' || strlen($packet) > self::PACKET_SIZE || str_contains($packet, "\0")
+                || stripos($packet, '<!DOCTYPE') !== false
                 || !@$document->loadXML($packet, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
                 continue;
             }
@@ -149,7 +155,23 @@ final class AiMark
             foreach (self::NAMESPACES as $prefix => $address) {
                 $xpath->registerNamespace($prefix, $address);
             }
-            $picture = '//rdf:RDF/rdf:Description';
+            $documents[] = $xpath;
+        }
+
+        return $documents;
+    }
+
+    /**
+     * The values of an XMP property of the picture itself, not of the pictures it was made from.
+     *
+     * @param list<DOMXPath> $documents
+     * @return list<string>
+     */
+    private static function property(array $documents, string $name): array
+    {
+        $values = [];
+        $picture = '//rdf:RDF/rdf:Description';
+        foreach ($documents as $xpath) {
             foreach ($xpath->query("$picture/@$name | $picture/$name//text() | $picture/$name/@rdf:resource") as $node) {
                 $values[] = trim($node->nodeValue);
             }
@@ -163,20 +185,25 @@ final class AiMark
      *
      * @return list<string>
      */
-    private static function textsAfter(string $data, string $key): array
+    private static function textsAfter(string $data, string $key, int $most = self::TEXTS): array
     {
         $texts = [];
-        for ($at = 0; ($at = strpos($data, $key, $at)) !== false;) {
+        for ($at = 0; count($texts) < $most && ($at = strpos($data, $key, $at)) !== false;) {
             $at += strlen($key);
             $head = ord($data[$at] ?? "\0");
             if ($head >= 0x60 && $head <= 0x77) {
                 // CBOR writes the length of a text in front of it.
                 $texts[] = substr($data, $at + 1, $head - 0x60);
+                $at += 1 + $head - 0x60;
             } elseif ($head === 0x78) {
-                $texts[] = substr($data, $at + 2, ord($data[$at + 1] ?? "\0"));
+                $length = ord($data[$at + 1] ?? "\0");
+                $texts[] = substr($data, $at + 2, $length);
+                $at += 2 + $length;
             } elseif (preg_match('/\G"?\s*:\s*"([^"]*)"/', $data, $found, 0, $at)) {
                 $texts[] = $found[1];
+                $at += strlen($found[0]);
             }
+            $at = min($at, strlen($data));
         }
 
         return $texts;

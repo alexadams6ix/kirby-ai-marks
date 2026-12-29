@@ -162,4 +162,41 @@ final class AiMarkTest extends TestCase
     {
         self::assertSame($expected, self::read(png(chunk('tEXt', "$name\0$text"))));
     }
+
+    /** @return iterable<string, array{string}> */
+    public static function hostile(): iterable
+    {
+        $long = "\0\0\0\1free";
+        yield 'AVIF, a box longer than any file' => [avif() . $long . "\x7F" . str_repeat("\xFF", 7)];
+        yield 'AVIF, a box cut off in its length' => [avif() . $long];
+        yield 'PNG, small texts that unpack to 160 MB' => [
+            png(...array_fill(0, 10, chunk('zTXt', "XML:com.adobe.xmp\0\0" . gzcompress(str_repeat(' ', 16000000))))),
+        ];
+        yield 'PNG, texts with names nobody asked for' => [
+            png(...array_map(fn (int $i) => chunk('zTXt', "a$i\0\0" . gzcompress(str_repeat(' ', 16000000))), range(1, 10))),
+        ];
+        yield 'PNG, a million labels' => [png(chunk('zTXt', "AIGC\0\0" . gzcompress(str_repeat("\"Label\"\x78\xFF", 1000000))))];
+        yield 'PNG, a million source types' => [png(chunk('caBX', str_repeat("digitalSourceType\x78\xFF", 800000)))];
+        yield 'JPEG, ten million fill bytes' => ["\xFF\xD8" . str_repeat("\xFF", 10000000)];
+        $words = '<!DOCTYPE x [<!ENTITY a "trainedAlgorithmicMedia">]>' . xmp('Iptc4xmpExt:DigitalSourceType="&a;"');
+        yield 'WebP, words of its own in UTF-16' => [webp('XMP ', "\xFE\xFF" . mb_convert_encoding($words, 'UTF-16BE', 'UTF-8'))];
+    }
+
+    #[DataProvider('hostile')]
+    public function testStaysCalm(string $bytes): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'mark');
+        file_put_contents($file, $bytes);
+        unset($bytes);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+        $start = microtime(true);
+        try {
+            $this->assertNull(AiMark::read($file));
+        } finally {
+            unlink($file);
+        }
+        $this->assertLessThan(3, microtime(true) - $start);
+        $this->assertLessThan(64 * 1024 * 1024, memory_get_peak_usage() - $before);
+    }
 }
