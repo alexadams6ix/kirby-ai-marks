@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php: "8.2", kirby: "^5.0" }
+          - { php: "8.4", kirby: "^5.0" }
+          - { php: "8.3", kirby: "^6.0" }
+          - { php: "8.5", kirby: "^6.0" }
+    name: Kirby ${{ matrix.kirby }}, PHP ${{ matrix.php }}
+    env:
+      KIRBY_SITE: ${{ github.workspace }}/../site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: gd
+          tools: phpunit:11, composer
+          coverage: none
+      - name: A fresh Kirby
+        run: |
+          mkdir "$KIRBY_SITE" && cd "$KIRBY_SITE"
+          composer init -q -n --name=test/site
+          composer config allow-plugins.getkirby/composer-installer true
+          composer require -q --no-interaction "getkirby/cms:${{ matrix.kirby }}" getkirby/cli
+          mkdir -p content/home media site/templates
+          printf 'Title: Home\n' > content/home/home.txt
+          printf '<?php\nrequire "kirby/bootstrap.php";\necho (new Kirby)->render();\n' > index.php
+          composer show getkirby/cms | grep versions
+      - run: phpunit

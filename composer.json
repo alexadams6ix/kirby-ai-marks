@@ -1,0 +1,34 @@
+{
+    "name": "imagera/kirby-ai-marks",
+    "description": "Reads the note that says a picture was made with AI, keeps it as a field and labels the picture",
+    "type": "kirby-plugin",
+    "version": "1.0.0",
+    "license": "MIT",
+    "homepage": "https://github.com/alexadams6ix/kirby-ai-marks",
+    "authors": [
+        {
+            "name": "Imagera",
+            "homepage": "https://imagera.ai"
+        }
+    ],
+    "keywords": ["kirby", "kirby-cms", "kirby-plugin", "ai", "images", "metadata", "c2pa", "iptc"],
+    "require": {
+        "php": ">=8.2",
+        "ext-dom": "*",
+        "getkirby/composer-installer": "^1.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "Imagera\\AiMarks\\": "classes/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "getkirby/composer-installer": true
+        }
+    },
+    "extra": {
+        "installer-name": "ai-marks",
+        "kirby-cms-path": false
+    }
+}
