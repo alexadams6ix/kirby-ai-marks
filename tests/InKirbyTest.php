@@ -21,7 +21,7 @@ final class InKirbyTest extends TestCase
 
     public static function setUpBeforeClass(): void
     {
-        self::$site = (string) getenv('KIRBY_SITE');
+        self::$site = (string) realpath((string) getenv('KIRBY_SITE'));
         if (!is_file(self::$site . '/vendor/autoload.php')) {
             self::markTestSkipped('Set KIRBY_SITE to run this in a real Kirby.');
         }
@@ -29,7 +29,10 @@ final class InKirbyTest extends TestCase
         Dir::make(self::$site . '/site/plugins');
         $link = self::$site . '/site/plugins/ai-marks';
         is_link($link) || symlink(dirname(__DIR__), $link);
-        self::$kirby = new App(['roots' => ['index' => self::$site], 'options' => ['debug' => true, 'whoops' => false]]);
+        App::$enableWhoops = false;
+        // The blueprint of the readme.
+        $blueprint = ['files/default' => ['fields' => ['aistatus' => 'fields/ai-status']]];
+        self::$kirby = new App(['roots' => ['index' => self::$site], 'blueprints' => $blueprint]);
         self::$kirby->impersonate('kirby');
     }
 
@@ -119,8 +122,8 @@ final class InKirbyTest extends TestCase
 
     public function testOtherFilesAreLeftAlone(): void
     {
-        $this->add('a text about trainedAlgorithmicMedia', 'note.txt');
-        $this->assertNull($this->again('note.txt')->aiMark());
+        $this->add('a text about trainedAlgorithmicMedia', 'words.txt');
+        $this->assertNull($this->again('words.txt')->aiMark());
     }
 
     public function testTheLabel(): void
@@ -142,10 +145,10 @@ final class InKirbyTest extends TestCase
 
     public function testTheFieldBlueprint(): void
     {
-        $field = \Kirby\Cms\Blueprint::find('fields/ai-status');
-        $this->assertSame('select', $field['type']);
-        $form = new \Kirby\Form\Form(['fields' => ['aistatus' => 'fields/ai-status'], 'model' => $this->page, 'values' => []]);
+        $file = $this->add(self::drawn('trainedAlgorithmicMedia'));
+        $form = new \Kirby\Form\Form(['fields' => $file->blueprint()->fields(), 'model' => $file, 'values' => []]);
         $props = $form->fields()->first()->toArray();
+        $this->assertSame('select', $props['type']);
         $this->assertSame('AI in this picture', $props['label']);
         $this->assertSame(['generated', 'altered', 'none'], array_column($props['options'], 'value'));
         $this->assertSame(['Made with AI', 'Changed with AI', 'No AI'], array_column($props['options'], 'text'));
