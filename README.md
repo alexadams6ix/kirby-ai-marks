@@ -45,7 +45,15 @@ A status that is there already is never changed.
 <?php endforeach ?>
 ```
 
-The snippet writes `<span class="ai-label">Made with AI</span>` or "Changed with AI", and nothing for all other pictures. The words come in English, German, French, Spanish, Italian and Dutch. For your own wording or markup, put a file `site/snippets/ai-label.php` into your site: Kirby takes yours instead.
+The snippet writes `<span class="ai-label">Made with AI</span>` or "Changed with AI", and nothing for all other pictures. The words come in English, German, French, Spanish, Italian and Dutch, and follow the language of the page. If your site has only one language, say which in `site/config/config.php`:
+
+```php
+return [
+    'imagera.ai-marks.language' => 'de',
+];
+```
+
+For your own wording or markup, put a file `site/snippets/ai-label.php` into your site: Kirby takes yours instead.
 
 The label matters because the small pictures Kirby makes for your pages don't carry the note any more. Only the original does.
 
@@ -66,6 +74,7 @@ Editors can then choose "Made with AI", "Changed with AI" or "No AI". In a files
 |---|---|
 | `$file->aiStatus()` | the field: `generated`, `altered`, `none`, or empty |
 | `$file->aiSource()` | the field that says where the plugin read it, for example `Content Credentials` |
+| `$file->aiLabel()` | the words of the label, for example `Made with AI`, or `null` |
 | `$file->aiMark()` | what the file itself says right now: an object with `status` and `source`, or `null` |
 | `$page->images()->filterBy('aistatus', 'generated')` | all pictures made with AI |
 
@@ -75,7 +84,7 @@ To read nothing on upload, set `'imagera.ai-marks.onUpload' => false` in your `c
 
 - **A picture without a mark can still be made with AI.** Screenshots, messengers, social networks and many editors remove the notes from a file. This plugin does not guess from the pixels.
 - A mark is a statement of whoever wrote the file. The signature of Content Credentials is not checked.
-- If your site or another plugin shrinks pictures during the upload, the note is gone before this plugin can read it.
+- If the pictures are shrunk before they reach Kirby, the note is gone. When Kirby itself shrinks them on upload (`create` in the file blueprint), the plugin reads them before that.
 - It is an aid, not legal advice. What you have to label depends on where you publish and what the picture shows.
 
 The plugin sends nothing anywhere. It opens the file, reads the notes and leaves the picture as it is.

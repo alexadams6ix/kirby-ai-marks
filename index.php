@@ -4,6 +4,7 @@ use Imagera\AiMarks\AiMark;
 use Imagera\AiMarks\Status;
 use Kirby\Cms\App;
 use Kirby\Cms\File;
+use Kirby\Filesystem\File as Asset;
 
 load([
     'Imagera\AiMarks\AiMark' => 'classes/AiMark.php',
@@ -15,12 +16,18 @@ App::plugin('imagera/ai-marks', [
     'options' => [
         // Read the note when a picture is uploaded or replaced.
         'onUpload' => true,
+        // The language of the label on a site without languages, for example 'de'.
+        'language' => 'en',
     ],
     'fileMethods' => [
         /** What the file itself says right now, or null. `$file->aiStatus()` is the field an editor can change. */
         'aiMark' => fn (): ?AiMark => Status::read($this),
+        /** "Made with AI" or "Changed with AI" in the visitor's language, or null. */
+        'aiLabel' => fn (): ?string => Status::label($this),
     ],
     'hooks' => [
+        'file.create:before' => fn (File $file, Asset $upload) => Status::look($file, $upload),
+        'file.replace:before' => fn (File $file, Asset $upload) => Status::look($file, $upload),
         'file.create:after' => fn (File $file) => option('imagera.ai-marks.onUpload') ? Status::keep($file) : $file,
         'file.replace:after' => fn (File $newFile) => option('imagera.ai-marks.onUpload') ? Status::renew($newFile) : $newFile,
     ],

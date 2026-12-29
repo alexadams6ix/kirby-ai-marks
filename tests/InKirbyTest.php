@@ -31,8 +31,11 @@ final class InKirbyTest extends TestCase
         is_link($link) || symlink(dirname(__DIR__), $link);
         App::$enableWhoops = false;
         // The blueprint of the readme.
-        $blueprint = ['files/default' => ['fields' => ['aistatus' => 'fields/ai-status']]];
-        self::$kirby = new App(['roots' => ['index' => self::$site], 'blueprints' => $blueprint]);
+        $blueprints = [
+            'files/default' => ['fields' => ['aistatus' => 'fields/ai-status']],
+            'files/small' => ['create' => ['width' => 20, 'format' => 'webp']],
+        ];
+        self::$kirby = new App(['roots' => ['index' => self::$site], 'blueprints' => $blueprints]);
         self::$kirby->impersonate('kirby');
     }
 
@@ -59,9 +62,11 @@ final class InKirbyTest extends TestCase
         return $path;
     }
 
-    private function add(string $bytes, string $name = 'fox.png', array $content = []): File
+    private function add(string $bytes, string $name = 'fox.png', array $content = [], ?string $template = null): File
     {
-        return $this->page->createFile(['source' => self::upload($bytes, $name), 'filename' => $name, 'content' => $content]);
+        $file = ['source' => self::upload($bytes, $name), 'filename' => $name, 'content' => $content, 'template' => $template];
+
+        return $this->page->createFile($file);
     }
 
     /** The file as the next request sees it. */
@@ -135,6 +140,64 @@ final class InKirbyTest extends TestCase
         $this->assertSame('', $label('photo.png'));
     }
 
+    public function testTheLabelOnASiteWithOneLanguage(): void
+    {
+        $this->add(self::drawn('trainedAlgorithmicMedia'));
+        $label = function (string $language): ?string {
+            $kirby = self::$kirby->clone(['options' => ['imagera.ai-marks.language' => $language]]);
+
+            return $kirby->page($this->page->id())->file('fox.png')->aiLabel();
+        };
+        $before = self::$kirby;
+        $this->assertSame('Mit KI erstellt', $label('de'));
+        $this->assertSame('Mit KI erstellt', $label('de-at'));
+        $this->assertSame('Made with AI', $label('ja'));
+        App::instance($before);
+    }
+
+    public function testASiteWithSeveralLanguages(): void
+    {
+        $before = self::$kirby;
+        $content = self::$site . '/content-' . uniqid();
+        Dir::make($content);
+        $kirby = $before->clone([
+            'roots' => ['index' => self::$site, 'content' => $content],
+            'languages' => [['code' => 'de', 'name' => 'Deutsch', 'default' => true], ['code' => 'fr', 'name' => 'Francais']],
+        ]);
+        $kirby->impersonate('kirby');
+        // An editor who works in the second language.
+        $kirby->setCurrentLanguage('fr');
+        $page = Page::create(['slug' => 'seite', 'template' => 'note', 'draft' => false]);
+        $path = self::upload(self::drawn('trainedAlgorithmicMedia'), 'fox.png');
+        $file = $page->createFile(['source' => $path, 'filename' => 'fox.png', 'content' => ['alt' => 'Un renard']]);
+        $this->assertSame('generated', $file->aiStatus()->value());
+        $written = array_map('basename', glob($file->root() . '*.txt'));
+        $this->assertContains('fox.png.de.txt', $written);
+        $this->assertStringContainsString('generated', file_get_contents($file->root() . '.de.txt'));
+        $label = function (string $language) use ($kirby): ?string {
+            $kirby->setCurrentLanguage($language);
+
+            return $kirby->page('seite')->file('fox.png')->aiLabel();
+        };
+        $this->assertSame('Mit KI erstellt', $label('de'));
+        $this->assertSame('Créé avec l’IA', $label('fr'));
+        $this->assertSame('Un renard', $kirby->page('seite')->file('fox.png')->alt()->value());
+        App::instance($before);
+    }
+
+    public function testAPictureThatKirbyShrinksDuringTheUpload(): void
+    {
+        $file = $this->add(self::drawn('trainedAlgorithmicMedia'), 'fox.png', [], 'small');
+        $this->assertSame('fox.webp', $file->filename());
+        $this->assertSame(20, $file->width());
+        $this->assertNull($file->aiMark());
+        $this->assertSame('generated', $this->again('fox.webp')->aiStatus()->value());
+        $this->assertSame('Content Credentials', $this->again('fox.webp')->aiSource()->value());
+        // The next upload does not inherit it.
+        $this->add(self::drawn(), 'photo.png', [], 'small');
+        $this->assertTrue($this->again('photo.webp')->aiStatus()->isEmpty());
+    }
+
     public function testThumbsLoseTheMark(): void
     {
         $file = $this->add(self::drawn('trainedAlgorithmicMedia'));
@@ -159,6 +222,11 @@ final class InKirbyTest extends TestCase
         file_put_contents($this->page->root() . '/old.png', self::drawn('trainedAlgorithmicMedia'));
         file_put_contents($this->page->root() . '/mine.png', self::drawn('trainedAlgorithmicMedia'));
         file_put_contents($this->page->root() . '/mine.png.txt', 'Aistatus: none');
+        file_put_contents(self::$site . '/content/site.png', self::drawn('trainedAlgorithmicMedia'));
+        $user = self::$kirby->users()->create(['email' => uniqid() . '@example.com', 'role' => 'admin', 'password' => uniqid('test-')]);
+        file_put_contents($user->root() . '/portrait.png', self::drawn('compositeWithTrainedAlgorithmicMedia'));
+        $draft = Page::create(['slug' => uniqid('d'), 'template' => 'note']);
+        file_put_contents($draft->root() . '/draft.png', self::drawn('trainedAlgorithmicMedia'));
         $run = function (string $options): string {
             exec('cd ' . escapeshellarg(self::$site) . " && vendor/bin/kirby ai-marks:scan $options 2>&1", $lines, $code);
             $this->assertSame(0, $code, implode("\n", $lines));
@@ -170,6 +238,9 @@ final class InKirbyTest extends TestCase
         $this->assertStringContainsString("$id/old.png: generated (Content Credentials)", $said);
         $this->assertStringContainsString("$id/mine.png: generated (Content Credentials), stays \"none\"", $said);
         $this->assertStringContainsString('nothing was changed', $said);
+        $this->assertStringContainsString('site.png: generated', $said);
+        $this->assertStringContainsString('/portrait.png: altered', $said);
+        $this->assertStringContainsString('/draft.png: generated', $said);
         $this->assertTrue($this->again('old.png')->aiStatus()->isEmpty());
         $run('');
         $this->assertSame('generated', $this->again('old.png')->aiStatus()->value());
