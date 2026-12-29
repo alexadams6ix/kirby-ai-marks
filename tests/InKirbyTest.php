@@ -29,7 +29,7 @@ final class InKirbyTest extends TestCase
         Dir::make(self::$site . '/site/plugins');
         $link = self::$site . '/site/plugins/ai-marks';
         is_link($link) || symlink(dirname(__DIR__), $link);
-        self::$kirby = new App(['roots' => ['index' => self::$site], 'options' => ['debug' => true]]);
+        self::$kirby = new App(['roots' => ['index' => self::$site], 'options' => ['debug' => true, 'whoops' => false]]);
         self::$kirby->impersonate('kirby');
     }
 
@@ -64,7 +64,10 @@ final class InKirbyTest extends TestCase
     /** The file as the next request sees it. */
     private function again(string $name = 'fox.png'): File
     {
-        return self::$kirby->clone()->page($this->page->id())->file($name);
+        self::$kirby = self::$kirby->clone();
+        self::$kirby->impersonate('kirby');
+
+        return self::$kirby->page($this->page->id())->file($name);
     }
 
     public function testAnUploadedPictureGetsItsStatus(): void
